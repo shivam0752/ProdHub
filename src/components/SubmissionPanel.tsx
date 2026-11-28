@@ -9,7 +9,7 @@ interface SubmissionPanelProps {
     url: string
     description: string
     type: Resource['type']
-  }) => Promise<any>
+  }) => Promise<unknown>
 }
 
 export default function SubmissionPanel({ onSubmit }: SubmissionPanelProps) {
@@ -55,9 +55,9 @@ export default function SubmissionPanel({ onSubmit }: SubmissionPanelProps) {
         type: 'PRD'
       })
       setOpen(false)
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('Error submitting resource:', err)
-      toast.error(err.message || 'Failed to submit resource')
+      toast.error(err instanceof Error ? err.message : 'Failed to submit resource')
     } finally {
       setSubmitting(false)
     }

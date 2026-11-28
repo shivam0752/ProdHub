@@ -6,22 +6,20 @@ import { MessageSquare, Award, Heart, CheckCircle2 } from 'lucide-react'
 import toast from 'react-hot-toast'
 
 export default function Feedback() {
-  const { user } = useAuthStore()
-  const { submitFeedback } = useFeedback()
-  
-  const [name, setName] = useState('')
+  const user = useAuthStore((s) => s.user)
+  const { submitFeedback } = useFeedback({ autoFetch: false })
+
+  const [name, setName] = useState(() => user?.user_metadata?.full_name || '')
   const [text, setText] = useState('')
   const [rating, setRating] = useState<number>(0)
   const [hoverScore, setHoverScore] = useState<number | null>(null)
-  
+
   const [submitting, setSubmitting] = useState(false)
   const [submittedSuccessfully, setSubmittedSuccessfully] = useState(false)
 
-  // Pre-fill name and rating
+  // Pre-fill existing user rating asynchronously
   useEffect(() => {
-    if (user?.user_metadata?.full_name) {
-      setName(user.user_metadata.full_name)
-    }
+    let active = true
 
     async function loadUserRating() {
       try {
@@ -31,16 +29,16 @@ export default function Feedback() {
             .select('score')
             .eq('user_id', user.id)
             .maybeSingle()
-          
-          if (data && !error) {
+
+          if (active && data && !error) {
             setRating(data.score)
           }
         } else {
           const mockRatings = localStorage.getItem('prodhub_mock_ratings')
-          const currentRatings = mockRatings ? JSON.parse(mockRatings) : []
+          const currentRatings: { user_id: string; score: number }[] = mockRatings ? JSON.parse(mockRatings) : []
           const userId = user?.id || 'mock-user-uuid-123456'
-          const existing = currentRatings.find((r: any) => r.user_id === userId)
-          if (existing) {
+          const existing = currentRatings.find((r) => r.user_id === userId)
+          if (active && existing) {
             setRating(existing.score)
           }
         }
@@ -49,12 +47,15 @@ export default function Feedback() {
       }
     }
 
-    loadUserRating()
+    void loadUserRating()
+    return () => {
+      active = false
+    }
   }, [user])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    
+
     if (!name.trim()) {
       toast.error('Please enter your name.')
       return
@@ -74,8 +75,8 @@ export default function Feedback() {
       toast.success('Thank you! Feedback and rating submitted.')
       setSubmittedSuccessfully(true)
       setText('')
-    } catch (err: any) {
-      toast.error(err.message || 'Failed to submit feedback.')
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Failed to submit feedback.')
     } finally {
       setSubmitting(false)
     }

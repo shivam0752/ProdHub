@@ -2,8 +2,8 @@ import { supabase, isSupabaseConfigured } from './supabaseClient'
 import { useAuthStore } from '../store/authStore'
 
 export async function logAnalyticsEvent(
-  eventName: 'tool_viewed' | 'resource_clicked' | 'resource_submitted' | 'rating_submitted' | 'feedback_submitted', 
-  properties: Record<string, any> = {}
+  eventName: 'tool_viewed' | 'resource_clicked' | 'resource_submitted' | 'rating_submitted' | 'feedback_submitted',
+  properties: Record<string, unknown> = {}
 ) {
   const user = useAuthStore.getState().user
   const userId = user?.id || null
@@ -22,7 +22,7 @@ export async function logAnalyticsEvent(
       if (error) throw error
     } else {
       console.log(`[Analytics Event - Mock Mode] Name: ${eventName}, User: ${userId || 'Anonymous'}, Properties:`, properties)
-      
+
       // Store in mock logs if user wants to inspect
       const eventLogs = localStorage.getItem('prodhub_mock_events')
       const current = eventLogs ? JSON.parse(eventLogs) : []

@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { supabase, isSupabaseConfigured } from '../lib/supabaseClient'
 import { useAuthStore } from '../store/authStore'
 import { logAnalyticsEvent } from '../lib/analytics'
@@ -10,14 +10,26 @@ interface RatingSummary {
   userScore: number | null
 }
 
+function computeSummary(data: { user_id: string; score: number }[], currentUserId?: string): RatingSummary {
+  const count = data.length
+  const sum = data.reduce((acc, curr) => acc + curr.score, 0)
+  const average = count > 0 ? parseFloat((sum / count).toFixed(1)) : 0
+  const userRating = data.find((r) => r.user_id === currentUserId)
+  return {
+    average,
+    count,
+    userScore: userRating ? userRating.score : null
+  }
+}
+
 export default function StarRating() {
-  const { user } = useAuthStore()
+  const user = useAuthStore((s) => s.user)
+  const userId = user?.id
   const [summary, setSummary] = useState<RatingSummary>({ average: 0, count: 0, userScore: null })
   const [hoverScore, setHoverScore] = useState<number | null>(null)
   const [submitting, setSubmitting] = useState(false)
 
-  // Fetch ratings from Supabase or localStorage
-  const fetchRatings = async () => {
+  const fetchRatings = useCallback(async () => {
     try {
       if (isSupabaseConfigured) {
         const { data, error } = await supabase
@@ -25,44 +37,31 @@ export default function StarRating() {
           .select('user_id, score')
 
         if (error) throw error
-
         if (data) {
-          const count = data.length
-          const sum = data.reduce((acc: number, curr: { score: number }) => acc + curr.score, 0)
-          const average = count > 0 ? parseFloat((sum / count).toFixed(1)) : 0
-          
-          // Check if current user has rated
-          const userRating = data.find((r: { user_id: string }) => r.user_id === user?.id)
-          
-          setSummary({
-            average,
-            count,
-            userScore: userRating ? userRating.score : null
-          })
+          return computeSummary(data as { user_id: string; score: number }[], userId)
         }
       } else {
-        // Mock rating reading
         const mockRatings = localStorage.getItem('prodhub_mock_ratings')
         const data: { user_id: string; score: number }[] = mockRatings ? JSON.parse(mockRatings) : []
-        const count = data.length
-        const sum = data.reduce((acc: number, curr: { score: number }) => acc + curr.score, 0)
-        const average = count > 0 ? parseFloat((sum / count).toFixed(1)) : 0
-        const userRating = data.find((r: { user_id: string }) => r.user_id === (user?.id || 'mock-user-uuid-123456'))
-
-        setSummary({
-          average,
-          count,
-          userScore: userRating ? userRating.score : null
-        })
+        return computeSummary(data, userId || 'mock-user-uuid-123456')
       }
     } catch (err) {
       console.error('Error fetching ratings:', err)
     }
-  }
+    return null
+  }, [userId])
 
   useEffect(() => {
-    fetchRatings()
-  }, [user])
+    let active = true
+    fetchRatings().then((result) => {
+      if (active && result) {
+        setSummary(result)
+      }
+    })
+    return () => {
+      active = false
+    }
+  }, [fetchRatings])
 
   const handleRating = async (score: number) => {
     if (submitting) return
@@ -78,26 +77,28 @@ export default function StarRating() {
 
         if (error) throw error
       } else {
-        // Mock rating upsert
         const mockRatings = localStorage.getItem('prodhub_mock_ratings')
         const current: { user_id: string; score: number }[] = mockRatings ? JSON.parse(mockRatings) : []
-        const userId = user?.id || 'mock-user-uuid-123456'
-        
-        const existingIdx = current.findIndex((r) => r.user_id === userId)
+        const resolvedId = user?.id || 'mock-user-uuid-123456'
+
+        const existingIdx = current.findIndex((r) => r.user_id === resolvedId)
         if (existingIdx >= 0) {
           current[existingIdx].score = score
         } else {
-          current.push({ user_id: userId, score })
+          current.push({ user_id: resolvedId, score })
         }
         localStorage.setItem('prodhub_mock_ratings', JSON.stringify(current))
       }
 
-      await logAnalyticsEvent('rating_submitted', { score })
+      void logAnalyticsEvent('rating_submitted', { score })
       toast.success(summary.userScore ? 'Rating updated!' : 'Thank you for your rating!')
-      await fetchRatings()
-    } catch (err: any) {
+      const updated = await fetchRatings()
+      if (updated) {
+        setSummary(updated)
+      }
+    } catch (err: unknown) {
       console.error('Error saving rating:', err)
-      toast.error(err.message || 'Failed to submit rating')
+      toast.error(err instanceof Error ? err.message : 'Failed to submit rating')
     } finally {
       setSubmitting(false)
     }
@@ -105,9 +106,9 @@ export default function StarRating() {
 
   const renderStars = () => {
     const activeScore = hoverScore !== null ? hoverScore : (summary.userScore || 0)
-    
+
     return (
-      <div 
+      <div
         className="flex items-center gap-1"
         onMouseLeave={() => setHoverScore(null)}
       >
@@ -118,8 +119,8 @@ export default function StarRating() {
             onClick={() => handleRating(star)}
             onMouseEnter={() => setHoverScore(star)}
             className="text-2xl transition-colors duration-fast focus:outline-none"
-            style={{ 
-              color: star <= activeScore ? 'var(--color-brand-punch)' : 'var(--color-neutral-200)' 
+            style={{
+              color: star <= activeScore ? 'var(--color-brand-punch)' : 'var(--color-neutral-200)'
             }}
             aria-label={`Rate ${star} star${star > 1 ? 's' : ''}`}
           >

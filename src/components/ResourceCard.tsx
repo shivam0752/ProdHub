@@ -39,11 +39,11 @@ export default function ResourceCard({ resource }: ResourceCardProps) {
 
   const { label, icon: Icon, styles: badgeStyles } = getIconAndColor(resource.type)
 
-  const handleLinkClick = async () => {
-    await logAnalyticsEvent('resource_clicked', { 
-      resourceId: resource.id, 
+  const handleLinkClick = () => {
+    void logAnalyticsEvent('resource_clicked', {
+      resourceId: resource.id,
       title: resource.title,
-      type: resource.type 
+      type: resource.type
     })
   }
 

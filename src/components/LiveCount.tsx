@@ -6,6 +6,8 @@ export default function LiveCount() {
   const [live, setLive] = useState(false)
 
   useEffect(() => {
+    let active = true
+
     async function fetchStats() {
       try {
         if (isSupabaseConfigured) {
@@ -16,24 +18,25 @@ export default function LiveCount() {
             .single()
 
           if (error) throw error
-          if (data) {
+          if (active && data) {
             setCount(data.total_users)
             setLive(true)
           }
-        } else {
+        } else if (active) {
           // Local fallback mock
           setCount(142)
           setLive(false)
         }
       } catch (err) {
         console.error('Error fetching site stats:', err)
-        // Static fallback count
-        setCount(142)
-        setLive(false)
+        if (active) {
+          setCount(142)
+          setLive(false)
+        }
       }
     }
 
-    fetchStats()
+    void fetchStats()
 
     if (isSupabaseConfigured) {
       // Subscribe to real-time updates on site_stats
@@ -48,7 +51,6 @@ export default function LiveCount() {
             filter: 'id=eq.1'
           },
           (payload: { new: { total_users: number } }) => {
-            console.log('Realtime site stats updated:', payload)
             if (payload.new && typeof payload.new.total_users === 'number') {
               setCount(payload.new.total_users)
               setLive(true)
@@ -62,8 +64,13 @@ export default function LiveCount() {
         })
 
       return () => {
+        active = false
         supabase.removeChannel(channel)
       }
+    }
+
+    return () => {
+      active = false
     }
   }, [])
 

@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { Suspense, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useAuth } from '../hooks/useAuth'
 import { 
@@ -167,11 +167,22 @@ export default function AppShell({ children }: AppShellProps) {
 
         {/* Page Content Panel */}
         <main 
-          onScroll={(e) => setIsScrolled(e.currentTarget.scrollTop > 10)}
+          onScroll={(e) => {
+            const next = e.currentTarget.scrollTop > 10
+            setIsScrolled((prev) => (prev === next ? prev : next))
+          }}
           className="flex-1 overflow-y-auto p-4 sm:p-6 md:p-9 h-full bg-neutral-50"
         >
           <div className="max-w-[1200px] mx-auto pb-12">
-            {children}
+            <Suspense
+              fallback={
+                <div className="min-h-[50vh] flex items-center justify-center">
+                  <div className="w-7 h-7 border-4 border-brand-accent border-t-transparent animate-spin rounded-full" />
+                </div>
+              }
+            >
+              {children}
+            </Suspense>
           </div>
         </main>
       </div>

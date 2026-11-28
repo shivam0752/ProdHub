@@ -23,8 +23,8 @@ export default function Login() {
         toast.success("Using local mock mode (no Supabase detected)")
       }
       await signInWithGoogle()
-    } catch (error: any) {
-      toast.error(error.message || "Failed to log in")
+    } catch (error: unknown) {
+      toast.error(error instanceof Error ? error.message : "Failed to log in")
     } finally {
       setSigningIn(false)
     }

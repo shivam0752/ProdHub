@@ -1,4 +1,4 @@
-import { createClient } from '@supabase/supabase-js'
+import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 
 const supabaseUrl = import.meta.env.VITE_SUPABASE_URL || ''
 const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY || ''
@@ -13,12 +13,12 @@ const isValidUrl = (url: string) => {
   }
 }
 
-export const isSupabaseConfigured = 
-  isValidUrl(supabaseUrl) && 
-  Boolean(supabaseAnonKey) && 
+export const isSupabaseConfigured =
+  isValidUrl(supabaseUrl) &&
+  Boolean(supabaseAnonKey) &&
   supabaseAnonKey !== 'placeholder-anon-key'
 
 // If not configured, we export null and handle fallbacks gracefully in hooks and stores
-export const supabase = isSupabaseConfigured
+export const supabase: SupabaseClient = isSupabaseConfigured
   ? createClient(supabaseUrl, supabaseAnonKey)
-  : (null as any)
+  : (null as unknown as SupabaseClient)

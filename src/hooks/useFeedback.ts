@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { supabase, isSupabaseConfigured } from '../lib/supabaseClient'
 import { useAuthStore } from '../store/authStore'
 import { logAnalyticsEvent } from '../lib/analytics'
@@ -12,15 +12,18 @@ export interface FeedbackItem {
   created_at: string
 }
 
-export function useFeedback() {
-  const [feedbackList, setFeedbackList] = useState<FeedbackItem[]>([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
-  const { user } = useAuthStore()
+interface UseFeedbackOptions {
+  autoFetch?: boolean
+}
 
-  const fetchFeedback = async () => {
+export function useFeedback({ autoFetch = true }: UseFeedbackOptions = {}) {
+  const [feedbackList, setFeedbackList] = useState<FeedbackItem[]>([])
+  const [loading, setLoading] = useState(autoFetch)
+  const [error, setError] = useState<string | null>(null)
+  const user = useAuthStore((s) => s.user)
+
+  const fetchFeedback = useCallback(async () => {
     try {
-      setLoading(true)
       if (isSupabaseConfigured) {
         const { data, error } = await supabase
           .from('feedback')
@@ -31,19 +34,18 @@ export function useFeedback() {
         setFeedbackList((data as FeedbackItem[]) || [])
       } else {
         const mockFeedback = localStorage.getItem('prodhub_mock_feedback')
-        setFeedbackList(mockFeedback ? JSON.parse(mockFeedback) : [])
+        setFeedbackList(mockFeedback ? (JSON.parse(mockFeedback) as FeedbackItem[]) : [])
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('Error fetching feedback:', err)
-      setError(err.message || 'Failed to fetch feedback')
-      
-      // Fallback on database error
+      setError(err instanceof Error ? err.message : 'Failed to fetch feedback')
+
       const mockFeedback = localStorage.getItem('prodhub_mock_feedback')
-      setFeedbackList(mockFeedback ? JSON.parse(mockFeedback) : [])
+      setFeedbackList(mockFeedback ? (JSON.parse(mockFeedback) as FeedbackItem[]) : [])
     } finally {
       setLoading(false)
     }
-  }
+  }, [])
 
   const submitFeedback = async (name: string, text: string, rating: number) => {
     const isUuid = (val: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(val)
@@ -77,25 +79,24 @@ export function useFeedback() {
           if (ratingErr) {
             console.error('Failed to sync rating to ratings table:', ratingErr)
           } else {
-            // Log rating submitted event
-            await logAnalyticsEvent('rating_submitted', { score: rating })
+            void logAnalyticsEvent('rating_submitted', { score: rating })
           }
         }
 
-        // Log feedback submitted event
-        await logAnalyticsEvent('feedback_submitted' as any, { rating })
-        
-        await fetchFeedback()
+        void logAnalyticsEvent('feedback_submitted', { rating })
+
+        if (autoFetch) {
+          await fetchFeedback()
+        }
         return data
       } else {
         throw new Error('Supabase not configured, falling back to mock mode')
       }
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.warn('Supabase insert failed, using mock mode fallback:', err)
-      
-      // Mock mode fallback
+
       const mockFeedback = localStorage.getItem('prodhub_mock_feedback')
-      const current = mockFeedback ? JSON.parse(mockFeedback) : []
+      const current: FeedbackItem[] = mockFeedback ? JSON.parse(mockFeedback) : []
       const newFeedback: FeedbackItem = {
         id: `mock-fb-${Date.now()}`,
         user_id: user?.id || 'mock-user-uuid-123456',
@@ -107,30 +108,64 @@ export function useFeedback() {
       current.unshift(newFeedback)
       localStorage.setItem('prodhub_mock_feedback', JSON.stringify(current))
 
-      // Update ratings mock fallback
       if (rating) {
         const mockRatings = localStorage.getItem('prodhub_mock_ratings')
-        const currentRatings = mockRatings ? JSON.parse(mockRatings) : []
+        const currentRatings: { user_id: string; score: number }[] = mockRatings ? JSON.parse(mockRatings) : []
         const userId = user?.id || 'mock-user-uuid-123456'
-        const existingIdx = currentRatings.findIndex((r: any) => r.user_id === userId)
+        const existingIdx = currentRatings.findIndex((r) => r.user_id === userId)
         if (existingIdx >= 0) {
           currentRatings[existingIdx].score = rating
         } else {
           currentRatings.push({ user_id: userId, score: rating })
         }
         localStorage.setItem('prodhub_mock_ratings', JSON.stringify(currentRatings))
-        await logAnalyticsEvent('rating_submitted', { score: rating })
+        void logAnalyticsEvent('rating_submitted', { score: rating })
       }
 
-      await logAnalyticsEvent('feedback_submitted' as any, { rating })
-      setFeedbackList(current)
+      void logAnalyticsEvent('feedback_submitted', { rating })
+      if (autoFetch) {
+        setFeedbackList(current)
+      }
       return [newFeedback]
     }
   }
 
   useEffect(() => {
-    fetchFeedback()
-  }, [])
+    if (!autoFetch) return
+    let active = true
+
+    async function load() {
+      try {
+        if (isSupabaseConfigured) {
+          const { data, error } = await supabase
+            .from('feedback')
+            .select('*')
+            .order('created_at', { ascending: false })
+
+          if (error) throw error
+          if (active) setFeedbackList((data as FeedbackItem[]) || [])
+        } else {
+          const mockFeedback = localStorage.getItem('prodhub_mock_feedback')
+          if (active) {
+            setFeedbackList(mockFeedback ? (JSON.parse(mockFeedback) as FeedbackItem[]) : [])
+          }
+        }
+      } catch (err: unknown) {
+        console.error('Error fetching feedback:', err)
+        if (!active) return
+        setError(err instanceof Error ? err.message : 'Failed to fetch feedback')
+        const mockFeedback = localStorage.getItem('prodhub_mock_feedback')
+        setFeedbackList(mockFeedback ? (JSON.parse(mockFeedback) as FeedbackItem[]) : [])
+      } finally {
+        if (active) setLoading(false)
+      }
+    }
+
+    void load()
+    return () => {
+      active = false
+    }
+  }, [autoFetch])
 
   return { feedbackList, loading, error, submitFeedback, refetch: fetchFeedback }
 }

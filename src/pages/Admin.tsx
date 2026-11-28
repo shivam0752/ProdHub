@@ -59,8 +59,8 @@ export default function Admin() {
       await approveSuggestion(selectedSuggestion.id, editorialNote)
       toast.success('Resource approved and published!')
       setSelectedSuggestion(null)
-    } catch (err: any) {
-      toast.error(err.message || 'Failed to approve resource')
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Failed to approve resource')
     } finally {
       setActioning(false)
     }
@@ -71,8 +71,8 @@ export default function Admin() {
     try {
       await rejectSuggestion(id)
       toast.success('Suggestion rejected.')
-    } catch (err: any) {
-      toast.error(err.message || 'Failed to reject suggestion')
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Failed to reject suggestion')
     }
   }
 
@@ -110,8 +110,8 @@ export default function Admin() {
       })
       toast.success('Resource updated!')
       setEditingId(null)
-    } catch (err: any) {
-      toast.error(err.message || 'Failed to update resource')
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Failed to update resource')
     } finally {
       setSaving(false)
     }
@@ -122,8 +122,8 @@ export default function Admin() {
     try {
       await deleteResource(id)
       toast.success('Resource deleted.')
-    } catch (err: any) {
-      toast.error(err.message || 'Failed to delete resource')
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Failed to delete resource')
     }
   }
 

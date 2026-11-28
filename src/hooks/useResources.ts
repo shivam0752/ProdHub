@@ -324,48 +324,77 @@ export const SEEDED_RESOURCES: Resource[] = [
   }
 ];
 
+let cachedResources: Resource[] | null = null
+let inFlightResourcesFetch: Promise<Resource[]> | null = null
+
+export function invalidateResourcesCache() {
+  cachedResources = null
+}
+
+async function loadResourcesFromSource(): Promise<Resource[]> {
+  if (cachedResources) return cachedResources
+  if (inFlightResourcesFetch) return inFlightResourcesFetch
+
+  inFlightResourcesFetch = (async () => {
+    try {
+      if (isSupabaseConfigured) {
+        const { data, error } = await supabase
+          .from('resources')
+          .select('id, type, title, url, description, editorial_note, tags, approved, created_at')
+          .eq('approved', true)
+          .order('created_at', { ascending: false })
+
+        if (error) throw error
+        const resolved = data && data.length > 0 ? (data as Resource[]) : SEEDED_RESOURCES
+        cachedResources = resolved
+        return resolved
+      }
+
+      const localApproved = localStorage.getItem('prodhub_mock_resources')
+      const resolved = localApproved ? (JSON.parse(localApproved) as Resource[]) : SEEDED_RESOURCES
+      cachedResources = resolved
+      return resolved
+    } finally {
+      inFlightResourcesFetch = null
+    }
+  })()
+
+  return inFlightResourcesFetch
+}
+
 export function useResources() {
-  const [resources, setResources] = useState<Resource[]>([])
-  const [loading, setLoading] = useState(true)
+  const [resources, setResources] = useState<Resource[]>(() => cachedResources ?? [])
+  const [loading, setLoading] = useState(() => cachedResources === null)
   const [error, setError] = useState<string | null>(null)
   const { user } = useAuthStore()
 
   useEffect(() => {
+    if (cachedResources) return
+
+    let active = true
+
     async function fetchResources() {
       try {
-        setLoading(true)
-        if (isSupabaseConfigured) {
-          const { data, error } = await supabase
-            .from('resources')
-            .select('*')
-            .eq('approved', true)
-            .order('created_at', { ascending: false })
-
-          if (error) throw error
-          if (data && data.length > 0) {
-            setResources(data as Resource[])
-          } else {
-            setResources(SEEDED_RESOURCES)
-          }
-        } else {
-          // Use localStorage or Seed fallback
-          const localApproved = localStorage.getItem('prodhub_mock_resources')
-          if (localApproved) {
-            setResources(JSON.parse(localApproved))
-          } else {
-            setResources(SEEDED_RESOURCES)
-          }
-        }
-      } catch (err: any) {
+        const data = await loadResourcesFromSource()
+        if (!active) return
+        setResources(data)
+      } catch (err: unknown) {
         console.error('Error fetching resources:', err)
-        setError(err.message || 'Failed to fetch resources')
+        if (!active) return
+        const message = err instanceof Error ? err.message : 'Failed to fetch resources'
+        setError(message)
         setResources(SEEDED_RESOURCES)
       } finally {
-        setLoading(false)
+        if (active) {
+          setLoading(false)
+        }
       }
     }
 
-    fetchResources()
+    void fetchResources()
+    return () => {
+      active = false
+    }
   }, [])
 
   const submitSuggestion = async (suggestion: {
@@ -387,9 +416,9 @@ export function useResources() {
         .select()
 
       if (error) throw error
-      
-      // Fire analytics event
-      await logAnalyticsEvent('resource_submitted', { title: suggestion.title, type: suggestion.type })
+
+      // Fire analytics event without blocking submission response
+      void logAnalyticsEvent('resource_submitted', { title: suggestion.title, type: suggestion.type })
       return data
     } else {
       // Mock mode suggestion saving
@@ -404,9 +433,9 @@ export function useResources() {
       }
       current.push(newSuggestion)
       localStorage.setItem('prodhub_mock_suggestions', JSON.stringify(current))
-      
-      // Fire analytics event
-      await logAnalyticsEvent('resource_submitted', { title: suggestion.title, type: suggestion.type })
+
+      // Fire analytics event without blocking submission response
+      void logAnalyticsEvent('resource_submitted', { title: suggestion.title, type: suggestion.type })
       return [newSuggestion]
     }
   }
