@@ -340,7 +340,7 @@ async function loadResourcesFromSource(): Promise<Resource[]> {
       if (isSupabaseConfigured) {
         const { data, error } = await supabase
           .from('resources')
-          .select('id, type, title, url, description, editorial_note, tags, approved, created_at')
+          .select('*')
           .eq('approved', true)
           .order('created_at', { ascending: false })
 

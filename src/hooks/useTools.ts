@@ -15,7 +15,7 @@ async function loadToolsFromSource(): Promise<Tool[]> {
       if (isSupabaseConfigured) {
         const { data, error } = await supabase
           .from('tools')
-          .select('id, category, title, definition, example, deep_dive')
+          .select('*')
           .order('title', { ascending: true })
 
         if (error) throw error
